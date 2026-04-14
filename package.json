@@ -1,0 +1,16 @@
+{
+  "name": "rcahousepoints",
+  "module": "index.ts",
+  "type": "module",
+  "private": true,
+  "devDependencies": {
+    "@types/bun": "latest"
+  },
+  "peerDependencies": {
+    "typescript": "^5"
+  },
+  "dependencies": {
+    "exceljs": "^4.4.0",
+    "playwright": "^1.59.1"
+  }
+}
