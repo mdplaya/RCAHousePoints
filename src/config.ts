@@ -19,7 +19,15 @@ function parseArgs(argv: string[]): Record<string, string> {
 }
 
 function isValidDate(dateStr: string): boolean {
-  return /^\d{4}-\d{2}-\d{2}$/.test(dateStr) && !isNaN(Date.parse(dateStr));
+  if (!/^\d{2}-\d{2}-\d{4}$/.test(dateStr)) return false;
+  const [mm, dd, yyyy] = dateStr.split("-");
+  return !isNaN(Date.parse(`${yyyy}-${mm}-${dd}`));
+}
+
+/** Convert MM-DD-YYYY to YYYY-MM-DD for internal use (Date parsing). */
+export function toISO(dateStr: string): string {
+  const [mm, dd, yyyy] = dateStr.split("-");
+  return `${yyyy}-${mm}-${dd}`;
 }
 
 async function promptUser(question: string): Promise<string> {
@@ -38,11 +46,11 @@ async function promptUser(question: string): Promise<string> {
 
 async function promptForDate(label: string): Promise<string> {
   while (true) {
-    const input = await promptUser(`Enter ${label} (YYYY-MM-DD): `);
+    const input = await promptUser(`Enter ${label} (MM-DD-YYYY): `);
     if (isValidDate(input)) {
       return input;
     }
-    console.error(`Invalid date format: "${input}". Please use YYYY-MM-DD.`);
+    console.error(`Invalid date format: "${input}". Please use MM-DD-YYYY.`);
   }
 }
 
@@ -75,7 +83,7 @@ export async function loadConfig(): Promise<ReportConfig> {
     endDate = await promptForDate("end date");
   }
 
-  if (new Date(startDate) > new Date(endDate)) {
+  if (new Date(toISO(startDate)) > new Date(toISO(endDate))) {
     console.error("Error: Start date must be before end date.");
     process.exit(1);
   }

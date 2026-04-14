@@ -32,27 +32,27 @@ RCA_BASE_URL=https://app.rcahousepoints.com   # optional, this is the default
 
 ```bash
 # With CLI arguments
-bun run src/index.ts --start 2025-08-01 --end 2026-04-13 --grade all
+bun run src/index.ts --start 08-01-2025 --end 04-13-2026 --grade all
 
 # Interactive mode (prompts for dates if not provided)
 bun run src/index.ts
 
 # Visible browser for debugging
-bun run src/index.ts --start 2025-08-01 --end 2026-04-13 --headed
+bun run src/index.ts --start 08-01-2025 --end 04-13-2026 --headed
 
 # Filter by specific grade
-bun run src/index.ts --start 2025-08-01 --end 2026-04-13 --grade "3rd grade"
+bun run src/index.ts --start 08-01-2025 --end 04-13-2026 --grade "3rd grade"
 
 # Custom output path
-bun run src/index.ts --start 2025-08-01 --end 2026-04-13 --output output/my-report.xlsx
+bun run src/index.ts --start 08-01-2025 --end 04-13-2026 --output output/my-report.xlsx
 ```
 
 ### CLI Options
 
 | Flag | Description | Default |
 |------|-------------|---------|
-| `--start` | Start date (YYYY-MM-DD) | Prompted interactively |
-| `--end` | End date (YYYY-MM-DD) | Prompted interactively |
+| `--start` | Start date (MM-DD-YYYY) | Prompted interactively |
+| `--end` | End date (MM-DD-YYYY) | Prompted interactively |
 | `--grade` | Grade filter | `all` |
 | `--output` | Output Excel file path | `output/report-{timestamp}.xlsx` |
 | `--headed` | Run browser visibly | Headless |
@@ -82,7 +82,7 @@ bun run src/index.ts --start 2025-08-01 --end 2026-04-13 --output output/my-repo
 
 | Column | Source |
 |--------|--------|
-| Time Period | Date range provided (e.g., `2025-08-01 to 2026-04-13`) |
+| Time Period | Date range provided (e.g., `08-01-2025 to 04-13-2026`) |
 | Student Identifier | From both reports |
 | First Name | From points report |
 | Last Name | From points report |
@@ -304,7 +304,7 @@ When the automation fails, it captures diagnostics:
 Run with `--headed` to watch the browser in real time:
 
 ```bash
-bun run src/index.ts --start 2025-08-01 --end 2026-04-13 --headed
+bun run src/index.ts --start 08-01-2025 --end 04-13-2026 --headed
 ```
 
 ### Adding Automated Scheduling
@@ -313,7 +313,7 @@ To run reports on a schedule, use cron or a similar scheduler:
 
 ```bash
 # Example: run every Monday at 8am for the previous week
-0 8 * * 1 cd /path/to/RCAHousePoints && bun run src/index.ts --start $(date -v-7d +%Y-%m-%d) --end $(date +%Y-%m-%d)
+0 8 * * 1 cd /path/to/RCAHousePoints && bun run src/index.ts --start $(date -v-7d +%m-%d-%Y) --end $(date +%m-%d-%Y)
 ```
 
 ## Environment Variables

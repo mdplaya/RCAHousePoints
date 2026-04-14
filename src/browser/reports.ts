@@ -1,5 +1,6 @@
 import type { Page } from "playwright";
 import type { ReportConfig, StudentPoints, StudentInfractions } from "../types";
+import { toISO } from "../config";
 import { withRetry } from "../utils/retry";
 import { captureError } from "../utils/screenshot";
 
@@ -33,7 +34,7 @@ function monthDiff(
 }
 
 function formatDateForDisplay(dateStr: string): string {
-  const date = new Date(dateStr + "T00:00:00");
+  const date = new Date(toISO(dateStr) + "T00:00:00");
   const months = ["January", "February", "March", "April", "May", "June",
     "July", "August", "September", "October", "November", "December"];
   const day = date.getDate();
@@ -48,7 +49,8 @@ async function setDateInCalendar(
   dateStr: string,
   label: "Start Date" | "End Date"
 ): Promise<void> {
-  const targetDate = new Date(dateStr + "T00:00:00");
+  const isoDate = toISO(dateStr);
+  const targetDate = new Date(isoDate + "T00:00:00");
   const targetMonth = targetDate.getMonth();
   const targetYear = targetDate.getFullYear();
   const targetDay = targetDate.getDate();

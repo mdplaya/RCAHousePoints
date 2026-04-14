@@ -3,8 +3,8 @@ import { mergeReports } from "../src/data/merge";
 import type { StudentPoints, StudentInfractions, ReportConfig } from "../src/types";
 
 const baseConfig: ReportConfig = {
-  startDate: "2025-09-01",
-  endDate: "2026-04-13",
+  startDate: "09-01-2025",
+  endDate: "04-13-2026",
   grade: "all",
   outputPath: "output/test.xlsx",
   headed: false,
@@ -47,7 +47,7 @@ test("merges points and infractions by student ID", () => {
   expect(result[0]!.studentId).toBe("S001");
   expect(result[0]!.totalPoints).toBe(100);
   expect(result[0]!.percentage).toBeCloseTo(0.9); // (100 - 10) / 100
-  expect(result[0]!.timePeriod).toBe("2025-09-01 to 2026-04-13");
+  expect(result[0]!.timePeriod).toBe("09-01-2025 to 04-13-2026");
 
   expect(result[1]!.studentId).toBe("S002");
   expect(result[1]!.totalPoints).toBe(80);
@@ -169,7 +169,7 @@ test("preserves all student fields in merged output", () => {
   const result = mergeReports(points, infractions, baseConfig);
 
   expect(result[0]).toEqual({
-    timePeriod: "2025-09-01 to 2026-04-13",
+    timePeriod: "09-01-2025 to 04-13-2026",
     studentId: "S001",
     firstName: "John",
     lastName: "Doe",

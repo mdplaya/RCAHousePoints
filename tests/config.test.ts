@@ -1,8 +1,11 @@
 import { test, expect } from "bun:test";
+import { toISO } from "../src/config";
 
 // Test the date validation logic directly since loadConfig depends on stdin/env
 function isValidDate(dateStr: string): boolean {
-  return /^\d{4}-\d{2}-\d{2}$/.test(dateStr) && !isNaN(Date.parse(dateStr));
+  if (!/^\d{2}-\d{2}-\d{4}$/.test(dateStr)) return false;
+  const [mm, dd, yyyy] = dateStr.split("-");
+  return !isNaN(Date.parse(`${yyyy}-${mm}-${dd}`));
 }
 
 function parseArgs(argv: string[]): Record<string, string> {
@@ -21,33 +24,39 @@ function parseArgs(argv: string[]): Record<string, string> {
   return args;
 }
 
-test("isValidDate accepts YYYY-MM-DD format", () => {
-  expect(isValidDate("2025-09-01")).toBe(true);
-  expect(isValidDate("2026-04-13")).toBe(true);
-  expect(isValidDate("2025-12-31")).toBe(true);
+test("isValidDate accepts MM-DD-YYYY format", () => {
+  expect(isValidDate("09-01-2025")).toBe(true);
+  expect(isValidDate("04-13-2026")).toBe(true);
+  expect(isValidDate("12-31-2025")).toBe(true);
 });
 
 test("isValidDate rejects invalid formats", () => {
   expect(isValidDate("09/01/2025")).toBe(false);
-  expect(isValidDate("2025-9-1")).toBe(false);
+  expect(isValidDate("2025-09-01")).toBe(false);
+  expect(isValidDate("9-1-2025")).toBe(false);
   expect(isValidDate("not-a-date")).toBe(false);
   expect(isValidDate("")).toBe(false);
-  expect(isValidDate("2025-13-01")).toBe(false);
+  expect(isValidDate("13-01-2025")).toBe(false);
+});
+
+test("toISO converts MM-DD-YYYY to YYYY-MM-DD", () => {
+  expect(toISO("09-01-2025")).toBe("2025-09-01");
+  expect(toISO("04-13-2026")).toBe("2026-04-13");
+  expect(toISO("01-01-2025")).toBe("2025-01-01");
 });
 
 test("parseArgs extracts key-value pairs", () => {
-  const result = parseArgs(["--start", "2025-09-01", "--end", "2026-04-13", "--grade", "all"]);
+  const result = parseArgs(["--start", "09-01-2025", "--end", "04-13-2026", "--grade", "all"]);
   expect(result).toEqual({
-    start: "2025-09-01",
-    end: "2026-04-13",
+    start: "09-01-2025",
+    end: "04-13-2026",
     grade: "all",
   });
 });
 
 test("parseArgs handles missing values", () => {
-  const result = parseArgs(["--start", "--end", "2026-04-13"]);
-  // --start has no value (next arg is another flag), so it's skipped
-  expect(result).toEqual({ end: "2026-04-13" });
+  const result = parseArgs(["--start", "--end", "04-13-2026"]);
+  expect(result).toEqual({ end: "04-13-2026" });
 });
 
 test("parseArgs handles empty input", () => {
