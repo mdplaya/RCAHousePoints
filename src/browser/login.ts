@@ -1,6 +1,5 @@
 import type { Page } from "playwright";
 import { withRetry } from "../utils/retry";
-import { captureError } from "../utils/screenshot";
 
 export async function login(
   page: Page,
@@ -10,56 +9,36 @@ export async function login(
 ): Promise<void> {
   await withRetry(
     async () => {
-      console.log("Navigating to login page...");
-      await page.goto(baseUrl, { waitUntil: "networkidle" });
+      // Step 1: Navigate to landing page
+      console.log("Navigating to landing page...");
+      await page.goto(baseUrl, { waitUntil: "domcontentloaded", timeout: 60000 });
+      await page.waitForTimeout(3000);
 
-      // Wait for the page to fully hydrate - look for common login form elements
-      // These selectors will be refined after running the discovery script
-      await page.waitForLoadState("networkidle");
+      // Step 2: Click the Staff auth link
+      console.log("Clicking Staff login link...");
+      const staffLink = page.locator('a[href="/auth/staff"]');
+      await staffLink.waitFor({ state: "visible", timeout: 15000 });
+      await staffLink.click();
 
-      // Try to find and select the "Staff" role if a role switcher exists
-      const staffButton = page.getByRole("button", { name: /staff/i });
-      const staffTab = page.getByRole("tab", { name: /staff/i });
-      const staffText = page.getByText(/staff/i).first();
+      // Step 3: Wait for login form to render
+      console.log("Waiting for login form...");
+      const emailInput = page.locator('input[name="email"]:visible');
+      await emailInput.waitFor({ state: "visible", timeout: 30000 });
 
-      if (await staffTab.isVisible({ timeout: 3000 }).catch(() => false)) {
-        console.log("Selecting Staff role via tab...");
-        await staffTab.click();
-      } else if (await staffButton.isVisible({ timeout: 2000 }).catch(() => false)) {
-        console.log("Selecting Staff role via button...");
-        await staffButton.click();
-      } else if (await staffText.isVisible({ timeout: 2000 }).catch(() => false)) {
-        console.log("Selecting Staff role via text...");
-        await staffText.click();
-      }
-
-      // Fill in credentials - try common input selectors
-      const usernameInput =
-        page.getByRole("textbox", { name: /email|username/i }).or(
-          page.locator('input[type="email"], input[name="email"], input[name="username"], input[placeholder*="email" i], input[placeholder*="username" i]')
-        );
-
-      const passwordInput =
-        page.getByRole("textbox", { name: /password/i }).or(
-          page.locator('input[type="password"]')
-        );
-
+      // Step 4: Fill credentials
       console.log("Filling credentials...");
-      await usernameInput.first().fill(username);
-      await passwordInput.first().fill(password);
+      await emailInput.fill(username);
+      await page.locator('input[type="password"]:visible').fill(password);
 
-      // Click the login/submit button
-      const submitButton =
-        page.getByRole("button", { name: /log\s*in|sign\s*in|submit/i }).or(
-          page.locator('button[type="submit"]')
-        );
+      // Step 5: Click the "Log In" submit button
+      console.log("Clicking Log In...");
+      await page.locator('button[type="submit"]:visible').click();
 
-      await submitButton.first().click();
-
-      // Wait for navigation away from login page
-      await page.waitForURL((url) => !url.pathname.includes("login"), {
-        timeout: 15_000,
-      });
+      // Step 6: Wait for navigation to admin dashboard
+      await page.waitForURL(
+        (url) => url.pathname.startsWith("/admin"),
+        { timeout: 15000 }
+      );
 
       console.log("Login successful!");
     },
@@ -74,7 +53,7 @@ export async function ensureLoggedIn(
   password: string
 ): Promise<void> {
   const url = page.url();
-  if (url.includes("login") || url === "about:blank") {
+  if (!url.includes("/admin")) {
     console.warn("Session expired, re-logging in...");
     await login(page, baseUrl, username, password);
   }

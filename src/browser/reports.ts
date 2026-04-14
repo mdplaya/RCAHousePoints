@@ -5,42 +5,177 @@ import { captureError } from "../utils/screenshot";
 
 type ReportType = "student-points" | "student-infractions";
 
-function escapeRegex(s: string): string {
-  return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-}
-
-const REPORT_LABELS: Record<ReportType, string> = {
-  "student-points": "Student Points",
-  "student-infractions": "Student Infractions",
+const REPORT_HREFS: Record<ReportType, string> = {
+  "student-points": "/admin/reports/student-points",
+  "student-infractions": "/admin/reports/student-infractions",
 };
 
-async function selectReportType(page: Page, reportType: ReportType): Promise<void> {
-  const label = REPORT_LABELS[reportType];
-  console.log(`Selecting report type: ${label}...`);
+// ===== Date Picker Helpers =====
 
-  // Try clicking on a tab, dropdown option, or text that matches the report type
-  const reportOption =
-    page.getByRole("tab", { name: new RegExp(label, "i") }).or(
-      page.getByRole("option", { name: new RegExp(label, "i") }).or(
-        page.getByRole("button", { name: new RegExp(label, "i") }).or(
-          page.getByText(new RegExp(`^${label}$`, "i"))
-        )
-      )
-    );
+function parseMonthYear(text: string): { month: number; year: number } | null {
+  const months: Record<string, number> = {
+    january: 0, february: 1, march: 2, april: 3, may: 4, june: 5,
+    july: 6, august: 7, september: 8, october: 9, november: 10, december: 11,
+  };
+  const match = text.trim().match(/^(\w+)\s+(\d{4})$/);
+  if (!match) return null;
+  const monthName = match[1]!.toLowerCase();
+  const year = parseInt(match[2]!);
+  if (months[monthName] === undefined) return null;
+  return { month: months[monthName]!, year };
+}
 
-  // If there's a dropdown/select for report type, click it first
-  const reportDropdown = page.locator(
-    'select:has(option:text-matches("Student Points", "i")), [role="combobox"]:near(:text("Report"))'
-  );
+function monthDiff(
+  from: { month: number; year: number },
+  to: { month: number; year: number }
+): number {
+  return (to.year - from.year) * 12 + (to.month - from.month);
+}
 
-  if (await reportDropdown.isVisible({ timeout: 2000 }).catch(() => false)) {
-    await reportDropdown.first().click();
-    await page.getByRole("option", { name: new RegExp(label, "i") }).click();
-  } else {
-    await reportOption.first().click();
+function formatDateForDisplay(dateStr: string): string {
+  const date = new Date(dateStr + "T00:00:00");
+  const months = ["January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December"];
+  const day = date.getDate();
+  const suffix = day === 1 || day === 21 || day === 31 ? "st"
+    : day === 2 || day === 22 ? "nd"
+    : day === 3 || day === 23 ? "rd" : "th";
+  return `${months[date.getMonth()]} ${day}${suffix}, ${date.getFullYear()}`;
+}
+
+async function setDateInCalendar(
+  page: Page,
+  dateStr: string,
+  label: "Start Date" | "End Date"
+): Promise<void> {
+  const targetDate = new Date(dateStr + "T00:00:00");
+  const targetMonth = targetDate.getMonth();
+  const targetYear = targetDate.getFullYear();
+  const targetDay = targetDate.getDate();
+  const expectedDisplay = formatDateForDisplay(dateStr);
+
+  console.log(`  Setting ${label} to ${dateStr} (${expectedDisplay})...`);
+
+  // Find the date button inside the labeled container
+  const container = page.locator(`div:has(> div > label:text("${label}"))`).first();
+  const dateButton = container.locator("button").filter({ hasText: /\d{1,2}(st|nd|rd|th),\s*\d{4}/ });
+
+  // Check if the date already matches - if so, skip
+  const currentText = await dateButton.textContent().catch(() => "");
+  if (currentText?.trim() === expectedDisplay) {
+    console.log(`  ${label} already set correctly, skipping.`);
+    return;
   }
 
-  await page.waitForTimeout(500);
+  await dateButton.click();
+  await page.waitForTimeout(800);
+
+  // Wait for the calendar dialog to appear
+  const calendar = page.locator('[role="dialog"]').filter({ hasText: /Su\s*Mo\s*Tu/ });
+  await calendar.waitFor({ state: "visible", timeout: 5000 });
+
+  // Read current month/year from the calendar header
+  const headerEl = calendar.locator("div").filter({ hasText: /^\w+ \d{4}$/ }).first();
+  const headerText = await headerEl.textContent();
+  const current = headerText ? parseMonthYear(headerText.trim()) : null;
+
+  if (!current) {
+    throw new Error(`Could not parse calendar month from: "${headerText}"`);
+  }
+
+  // Navigate to the target month with verification
+  const diff = monthDiff(current, { month: targetMonth, year: targetYear });
+  const months = ["January", "February", "March", "April", "May", "June",
+    "July", "August", "September", "October", "November", "December"];
+  const targetMonthName = months[targetMonth]!;
+  const targetHeader = `${targetMonthName} ${targetYear}`;
+
+  if (diff !== 0) {
+    const isBackward = diff < 0;
+    const steps = Math.abs(diff);
+
+    for (let i = 0; i < steps; i++) {
+      if (isBackward) {
+        await calendar.locator("button").first().click();
+      } else {
+        const navButtons = calendar.locator("button").filter({ hasNot: page.locator('[name="day"]') });
+        await navButtons.last().click();
+      }
+      await page.waitForTimeout(500);
+    }
+
+    // Verify we landed on the correct month
+    const verifyHeader = await headerEl.textContent();
+    if (verifyHeader?.trim() !== targetHeader) {
+      console.warn(`  Calendar shows "${verifyHeader}" but expected "${targetHeader}", adjusting...`);
+      const verifiedCurrent = verifyHeader ? parseMonthYear(verifyHeader.trim()) : null;
+      if (verifiedCurrent) {
+        const extraDiff = monthDiff(verifiedCurrent, { month: targetMonth, year: targetYear });
+        for (let i = 0; i < Math.abs(extraDiff); i++) {
+          if (extraDiff < 0) {
+            await calendar.locator("button").first().click();
+          } else {
+            const navButtons = calendar.locator("button").filter({ hasNot: page.locator('[name="day"]') });
+            await navButtons.last().click();
+          }
+          await page.waitForTimeout(500);
+        }
+      }
+    }
+  }
+
+  // Click the target day
+  const dayButtons = calendar.locator('button[name="day"]');
+  const dayCount = await dayButtons.count();
+  const targetDayStr = String(targetDay);
+
+  // Find all matching day numbers and pick the correct one for the current month
+  const matchingIndices: number[] = [];
+  for (let i = 0; i < dayCount; i++) {
+    const text = await dayButtons.nth(i).textContent();
+    if (text?.trim() === targetDayStr) {
+      matchingIndices.push(i);
+    }
+  }
+
+  if (matchingIndices.length === 1) {
+    await dayButtons.nth(matchingIndices[0]!).click();
+  } else if (matchingIndices.length > 1) {
+    // Days 1-12 could appear as trailing days from the previous month
+    // Days 20+ could appear as leading days for the next month
+    // For ambiguous days, prefer the one deeper into the grid (current month)
+    if (targetDay <= 12) {
+      await dayButtons.nth(matchingIndices[matchingIndices.length - 1]!).click();
+    } else {
+      await dayButtons.nth(matchingIndices[0]!).click();
+    }
+  }
+
+  // Wait for the calendar to close
+  await page.waitForTimeout(800);
+
+  // If calendar still open, press Escape
+  const isStillOpen = await calendar.isVisible().catch(() => false);
+  if (isStillOpen) {
+    await page.keyboard.press("Escape");
+    await page.waitForTimeout(500);
+  }
+
+  console.log(`  ${label} set to ${dateStr}`);
+}
+
+// ===== Report Form Helpers =====
+
+async function selectReportType(page: Page, reportType: ReportType): Promise<void> {
+  const href = REPORT_HREFS[reportType];
+  console.log(`Selecting report: ${reportType} (${href})...`);
+
+  const reportCard = page.locator(`a[href="${href}"]`);
+  await reportCard.waitFor({ state: "visible", timeout: 10000 });
+  await reportCard.click();
+  await page.waitForTimeout(3000);
+
+  console.log(`  Report form loaded at: ${page.url()}`);
 }
 
 async function setDateRange(
@@ -50,135 +185,101 @@ async function setDateRange(
 ): Promise<void> {
   console.log(`Setting date range: ${startDate} to ${endDate}...`);
 
-  // Look for date input fields - common patterns in date pickers
-  const dateInputs = page.locator('input[type="date"], input[placeholder*="date" i], input[placeholder*="mm/dd" i], input[placeholder*="yyyy" i]');
-  const dateInputCount = await dateInputs.count();
+  // Select "Date range" from the native <select>
+  const dateSelect = page.locator("select:visible").first();
+  await dateSelect.selectOption("dateRange");
+  await page.waitForTimeout(2000);
 
-  if (dateInputCount >= 2) {
-    // Two separate date inputs for start and end
-    await dateInputs.nth(0).fill(startDate);
-    await dateInputs.nth(1).fill(endDate);
-  } else {
-    // Try finding labeled inputs
-    const startInput =
-      page.getByLabel(/start|from|begin/i).or(
-        page.locator('input[name*="start" i], input[name*="from" i]')
-      );
-    const endInput =
-      page.getByLabel(/end|to|through/i).or(
-        page.locator('input[name*="end" i], input[name*="to" i]')
-      );
-
-    if (await startInput.isVisible({ timeout: 3000 }).catch(() => false)) {
-      await startInput.first().clear();
-      await startInput.first().fill(startDate);
-      await endInput.first().clear();
-      await endInput.first().fill(endDate);
-    } else {
-      // Fallback: look for any visible date-related input
-      const allInputs = page.locator("input").filter({ hasText: /date/i });
-      console.warn("Could not find specific date inputs. Taking screenshot for debugging...");
-      await captureError(page, "date-input-not-found");
-      throw new Error("Could not locate date range inputs. Run with --headed to inspect the UI.");
-    }
-  }
+  // Set the start and end dates using the calendar pickers
+  await setDateInCalendar(page, startDate, "Start Date");
+  await page.waitForTimeout(500);
+  await setDateInCalendar(page, endDate, "End Date");
 }
 
 async function setGradeFilter(page: Page, grade: string): Promise<void> {
   if (grade === "all") {
-    console.log("Setting grade filter to: All Grades");
-  } else {
-    console.log(`Setting grade filter to: ${grade}`);
+    console.log("Grade filter: All Grades (default)");
+    return;
   }
 
-  // Look for grade filter dropdown/select
-  const gradeDropdown =
-    page.getByLabel(/grade/i).or(
-      page.locator('select:near(:text("Grade")), [role="combobox"]:near(:text("Grade"))')
-    );
+  console.log(`Setting grade filter to: ${grade}...`);
 
-  if (await gradeDropdown.isVisible({ timeout: 3000 }).catch(() => false)) {
-    await gradeDropdown.first().click();
+  // Click the grade combobox button
+  const gradeCombobox = page.locator('button[role="combobox"]').filter({ hasText: /grades/i });
+  await gradeCombobox.click();
+  await page.waitForTimeout(1000);
 
-    if (grade === "all") {
-      const allOption = page.getByRole("option", { name: /all/i }).or(
-        page.getByText(/all grades/i)
-      );
-      await allOption.first().click();
-    } else {
-      const escaped = escapeRegex(grade);
-      const gradeOption = page.getByRole("option", { name: new RegExp(`^${escaped}$`) }).or(
-        page.getByText(new RegExp(`^Grade\\s*${escaped}$`, "i")).or(
-          page.getByText(new RegExp(`^${escaped}(st|nd|rd|th)?\\s*Grade$`, "i"))
-        )
-      );
-      await gradeOption.first().click();
-    }
-  } else {
-    console.warn("Grade filter not found, proceeding with default...");
-  }
+  // Wait for the grade options dialog
+  const dialog = page.locator('[role="dialog"]:visible').last();
+  await dialog.waitFor({ state: "visible", timeout: 5000 });
+
+  // Click the matching grade option
+  const gradeOption = dialog.getByText(new RegExp(grade, "i")).first();
+  await gradeOption.click();
+  await page.waitForTimeout(500);
+
+  console.log(`  Grade set to: ${grade}`);
 }
 
 async function clickGenerateReport(page: Page): Promise<void> {
   console.log("Clicking Generate Report...");
 
-  const generateButton =
-    page.getByRole("button", { name: /generate/i }).or(
-      page.locator('button:has-text("Generate"), input[type="submit"][value*="Generate" i]')
-    );
+  const generateBtn = page.getByRole("button", { name: /generate report/i });
+  await generateBtn.click();
 
-  await generateButton.first().click();
-
-  // Wait for report data to load
-  // Strategy 1: Wait for a table to appear
-  const tableOrGrid = page.locator("table, [role='grid'], [role='table']");
-
+  // Wait for the report to load - look for "Run new query" button which appears after generation
+  // or for table rows with actual data
   try {
-    await tableOrGrid.first().waitFor({ state: "visible", timeout: 30_000 });
-    // Also wait for at least one data row
-    await page.locator("table tbody tr, [role='row']").first().waitFor({
-      state: "visible",
-      timeout: 15_000,
-    });
+    await page.getByText(/run new query/i).waitFor({ state: "visible", timeout: 60000 });
   } catch {
-    // Strategy 2: Just wait for network idle
-    await page.waitForLoadState("networkidle");
-    await page.waitForTimeout(2000);
+    // Fallback: wait for table with data rows
+    await page.locator("table tbody tr").first().waitFor({ state: "visible", timeout: 60000 });
   }
 
-  console.log("Report generated.");
+  await page.waitForTimeout(2000);
+  console.log("  Report generated.");
 }
 
-async function scrapeTable(page: Page): Promise<Record<string, string>[]> {
+// ===== Table Scraping =====
+
+async function scrapeAllPages(page: Page): Promise<Record<string, string>[]> {
   console.log("Scraping report data...");
 
-  // Extract headers
-  const headers: string[] = await page.locator("table thead th, table thead td, [role='columnheader']").allTextContents();
+  // Get column headers - filter out empty/checkbox columns like "View"
+  const headers = await page.locator("table thead th").allTextContents();
+  const cleanHeaders = headers.map((h) => h.trim()).filter((h) => h.length > 0 && h !== "View");
+  console.log(`  Columns: ${cleanHeaders.join(", ")}`);
 
-  if (headers.length === 0) {
-    // Try alternate header locations
-    const firstRow = page.locator("table tr:first-child td, table tr:first-child th");
-    const altHeaders = await firstRow.allTextContents();
-    if (altHeaders.length > 0) {
-      headers.push(...altHeaders);
+  const allRows: Record<string, string>[] = [];
+
+  // Get total pages from "Page X of Y"
+  const pageInfoText = await page.locator("body").innerText();
+  const pageMatch = pageInfoText.match(/Page\s+(\d+)\s+of\s+(\d+)/);
+  const totalPages = pageMatch ? parseInt(pageMatch[2]!) : 1;
+  console.log(`  Total pages: ${totalPages}`);
+
+  for (let currentPage = 1; currentPage <= totalPages; currentPage++) {
+    if (currentPage > 1) {
+      // Click "Go to next page" button
+      const nextBtn = page.locator('button[aria-label="Go to next page"], button:has-text("Go to next page")').first();
+      if (await nextBtn.isEnabled()) {
+        await nextBtn.click();
+        await page.waitForTimeout(2000);
+      } else {
+        break;
+      }
     }
-  }
 
-  const cleanHeaders = headers.map((h) => h.trim());
-  console.log(`Found columns: ${cleanHeaders.join(", ")}`);
-
-  // Extract all data rows
-  const rows: Record<string, string>[] = [];
-
-  // Handle pagination - scrape all pages
-  let hasMorePages = true;
-
-  while (hasMorePages) {
-    const tableRows = page.locator("table tbody tr, [role='row']:not([role='columnheader'])");
-    const rowCount = await tableRows.count();
+    // Scrape current page rows
+    const rows = page.locator("table tbody tr");
+    const rowCount = await rows.count();
 
     for (let i = 0; i < rowCount; i++) {
-      const cells = await tableRows.nth(i).locator("td, [role='cell'], [role='gridcell']").allTextContents();
+      const allCells = await rows.nth(i).locator("td").allTextContents();
+      // Skip the first cell if it's a checkbox/view column (empty or checkbox)
+      const cells = allCells.length > cleanHeaders.length
+        ? allCells.slice(allCells.length - cleanHeaders.length)
+        : allCells;
       const row: Record<string, string> = {};
 
       for (let j = 0; j < Math.min(cells.length, cleanHeaders.length); j++) {
@@ -186,67 +287,55 @@ async function scrapeTable(page: Page): Promise<Record<string, string>[]> {
       }
 
       if (Object.keys(row).length > 0) {
-        rows.push(row);
+        allRows.push(row);
       }
     }
 
-    // Check for a "Next" page button
-    const nextButton = page.getByRole("button", { name: /next/i }).or(
-      page.locator('button:has-text("Next"), a:has-text("Next"), [aria-label="Next page"]')
-    );
-
-    if (
-      await nextButton.isVisible({ timeout: 1000 }).catch(() => false) &&
-      await nextButton.isEnabled()
-    ) {
-      await nextButton.click();
-      await page.waitForLoadState("networkidle");
-      await page.waitForTimeout(1000);
-    } else {
-      hasMorePages = false;
+    if (currentPage % 10 === 0) {
+      console.log(`  Scraped page ${currentPage}/${totalPages}...`);
     }
   }
 
-  console.log(`Scraped ${rows.length} rows.`);
-  return rows;
+  console.log(`  Total rows scraped: ${allRows.length}`);
+  return allRows;
 }
 
-function mapPointsData(rawRows: Record<string, string>[]): StudentPoints[] {
-  return rawRows.map((row) => {
-    // Try to find columns by common naming patterns
-    const studentId =
-      row["Student Identifier"] ?? row["Student ID"] ?? row["ID"] ?? row["Identifier"] ?? "";
-    const firstName =
-      row["First Name"] ?? row["FirstName"] ?? row["First"] ?? "";
-    const lastName =
-      row["Last Name"] ?? row["LastName"] ?? row["Last"] ?? "";
-    const homeroom =
-      row["Homeroom"] ?? row["Home Room"] ?? row["HR"] ?? "";
-    const house =
-      row["House"] ?? "";
-    const grade =
-      row["Grade"] ?? row["Grade Level"] ?? "";
-    const totalPoints =
-      parseFloat(row["Total Points"] ?? row["Points"] ?? row["Total"] ?? "0") || 0;
+// ===== Data Mapping =====
 
-    return { studentId, firstName, lastName, homeroom, house, grade, totalPoints };
-  });
+function mapPointsData(rawRows: Record<string, string>[]): StudentPoints[] {
+  return rawRows.map((row) => ({
+    studentId: row["Student Identifier"] ?? row["Student ID"] ?? "",
+    firstName: row["First Name"] ?? "",
+    lastName: row["Last Name"] ?? "",
+    homeroom: row["Homeroom"] ?? "",
+    house: row["House"] ?? "",
+    grade: row["Grade"] ?? "",
+    totalPoints: parseFloat(row["Total Points"] ?? "0") || 0,
+  }));
 }
 
 function mapInfractionsData(rawRows: Record<string, string>[]): StudentInfractions[] {
   return rawRows.map((row) => {
     const studentId =
-      row["Student Identifier"] ?? row["Student ID"] ?? row["ID"] ?? row["Identifier"] ?? "";
-    const firstName =
-      row["First Name"] ?? row["FirstName"] ?? row["First"] ?? "";
-    const lastName =
-      row["Last Name"] ?? row["LastName"] ?? row["Last"] ?? "";
+      row["Student Identifier"] ?? row["Identifier"] ?? row["Student ID"] ?? row["ID"] ?? "";
+
+    // Handle "Student Name" (single column) vs separate "First Name"/"Last Name"
+    let firstName = row["First Name"] ?? "";
+    let lastName = row["Last Name"] ?? "";
+    if (!firstName && !lastName && row["Student Name"]) {
+      const parts = row["Student Name"].trim().split(/\s+/);
+      firstName = parts[0] ?? "";
+      lastName = parts.slice(1).join(" ");
+    }
+
     const totalInfractions =
-      parseFloat(row["Total Infractions"] ?? row["Infractions"] ?? row["Total"] ?? "0") || 0;
+      parseFloat(row["Total Infractions"] ?? row["Infractions"] ?? "0") || 0;
 
     return { studentId, firstName, lastName, totalInfractions };
   });
 }
+
+// ===== Main Export =====
 
 export async function generateAndScrapeReport(
   page: Page,
@@ -255,17 +344,22 @@ export async function generateAndScrapeReport(
 ): Promise<{ pointsData?: StudentPoints[]; infractionsData?: StudentInfractions[] }> {
   return await withRetry(
     async () => {
-      await selectReportType(page, reportType);
-      await setDateRange(page, config.startDate, config.endDate);
-      await setGradeFilter(page, config.grade);
-      await clickGenerateReport(page);
+      try {
+        await selectReportType(page, reportType);
+        await setDateRange(page, config.startDate, config.endDate);
+        await setGradeFilter(page, config.grade);
+        await clickGenerateReport(page);
 
-      const rawRows = await scrapeTable(page);
+        const rawRows = await scrapeAllPages(page);
 
-      if (reportType === "student-points") {
-        return { pointsData: mapPointsData(rawRows) };
-      } else {
-        return { infractionsData: mapInfractionsData(rawRows) };
+        if (reportType === "student-points") {
+          return { pointsData: mapPointsData(rawRows) };
+        } else {
+          return { infractionsData: mapInfractionsData(rawRows) };
+        }
+      } catch (error) {
+        await captureError(page, reportType);
+        throw error;
       }
     },
     { maxAttempts: 2, delayMs: 3000, label: `generate-${reportType}` }

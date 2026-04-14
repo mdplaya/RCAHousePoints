@@ -45,7 +45,13 @@ async function main(): Promise<void> {
 
     console.log(`Found ${pointsResult.pointsData.length} students in points report.`);
 
-    // Navigate back to reports for the second report
+    // Navigate back to reports list for the second report
+    // Use the "Back" button if available, otherwise navigate via sidebar
+    const backBtn = page.getByText(/back/i).first();
+    if (await backBtn.isVisible({ timeout: 3000 }).catch(() => false)) {
+      await backBtn.click();
+      await page.waitForTimeout(2000);
+    }
     await navigateToReports(page);
 
     // Generate and scrape Student Infractions report

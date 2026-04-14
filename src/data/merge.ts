@@ -47,13 +47,20 @@ export function mergeReports(
   });
 
   // Log any unmatched infractions (students with infractions but no points)
+  let unmatchedCount = 0;
   for (const inf of infractions) {
     const key = inf.studentId.trim().toLowerCase();
-    if (!matchedInfractionKeys.has(key)) {
-      console.warn(
-        `Warning: Student ID "${inf.studentId}" has infractions but no points record.`
-      );
+    if (key && !matchedInfractionKeys.has(key)) {
+      unmatchedCount++;
+      if (unmatchedCount <= 5) {
+        console.warn(
+          `Warning: Student ID "${inf.studentId}" has infractions but no points record.`
+        );
+      }
     }
+  }
+  if (unmatchedCount > 5) {
+    console.warn(`  ... and ${unmatchedCount - 5} more unmatched infraction records.`);
   }
 
   return merged;
