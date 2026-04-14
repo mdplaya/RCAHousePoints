@@ -324,6 +324,52 @@ To run reports on a schedule, use cron or a similar scheduler:
 | `RCA_PASSWORD` | Yes | RCA login password |
 | `RCA_BASE_URL` | No | App URL (default: `https://app.rcahousepoints.com`) |
 
+## Claude Code Skill
+
+A `/generate-report` slash command is included for use in the Claude Code chat GUI.
+
+### Invoking the Skill
+
+```
+/generate-report 08-01-2025 04-13-2026 all
+/generate-report 08-01-2025 04-13-2026 "3rd grade"
+/generate-report 01-15-2026 03-30-2026
+```
+
+Arguments:
+1. **Start date** (MM-DD-YYYY) - required
+2. **End date** (MM-DD-YYYY) - required
+3. **Grade** - optional, defaults to `all`
+
+The skill is defined at `.claude/skills/generate-report/SKILL.md` and travels with the repo.
+
+## Moving to Another Computer
+
+Everything needed is in the git repository. On a new machine:
+
+```bash
+# 1. Clone the repo
+git clone <repo-url>
+cd RCAHousePoints
+
+# 2. Run the setup script (installs Bun deps, Chromium, creates .env)
+bun run scripts/setup.ts
+
+# 3. Edit .env with your RCA credentials
+nano .env
+
+# 4. You're ready - run via CLI or the Claude Code skill
+bun run src/index.ts --start 08-01-2025 --end 04-13-2026
+# or in Claude Code:
+# /generate-report 08-01-2025 04-13-2026
+```
+
+The setup script handles:
+- Installing npm dependencies via `bun install`
+- Installing Chromium for Playwright
+- Creating `.env` from the template
+- Validating the environment
+
 ## Security Notes
 
 - Credentials are stored in `.env` (gitignored) and never logged to console
